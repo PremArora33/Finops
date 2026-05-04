@@ -1,0 +1,914 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FinOps — Seller Payout Anomaly Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0e1a;
+    --surface: #111827;
+    --surface2: #1a2235;
+    --border: rgba(255,255,255,0.07);
+    --text: #f0f4ff;
+    --muted: #7c8db5;
+    --accent: #FF9900;
+    --accent2: #146EB4;
+    --critical: #ef4444;
+    --high: #f97316;
+    --medium: #eab308;
+    --low: #22c55e;
+    --critical-bg: rgba(239,68,68,0.12);
+    --high-bg: rgba(249,115,22,0.12);
+    --medium-bg: rgba(234,179,8,0.12);
+    --low-bg: rgba(34,197,94,0.12);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Syne', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+  }
+  /* Animated background grid */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image:
+      linear-gradient(rgba(255,153,0,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,153,0,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none; z-index: 0;
+  }
+
+  .wrapper { position: relative; z-index: 1; }
+
+  /* ── Header ── */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 1.25rem 2rem;
+    border-bottom: 1px solid var(--border);
+    background: rgba(10,14,26,0.95);
+    position: sticky; top: 0; z-index: 100;
+    backdrop-filter: blur(10px);
+  }
+  .logo {
+    display: flex; align-items: center; gap: 0.75rem;
+  }
+  .logo-mark {
+    width: 36px; height: 36px;
+    background: var(--accent);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px; font-weight: 800; color: #000;
+  }
+  .logo-text { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; }
+  .logo-sub { font-size: 11px; color: var(--muted); font-family: 'JetBrains Mono', monospace; }
+  .header-meta {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px; color: var(--muted);
+    text-align: right;
+  }
+  .live-dot {
+    display: inline-block; width: 7px; height: 7px;
+    background: var(--low); border-radius: 50%;
+    animation: pulse 2s infinite; margin-right: 5px;
+  }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  /* ── Nav Tabs ── */
+  .nav {
+    display: flex; gap: 0; padding: 0 2rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    overflow-x: auto;
+  }
+  .nav-tab {
+    padding: 0.85rem 1.4rem;
+    font-size: 13px; font-weight: 600;
+    color: var(--muted);
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    white-space: nowrap;
+    transition: all 0.2s;
+    letter-spacing: 0.02em;
+  }
+  .nav-tab:hover { color: var(--text); }
+  .nav-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  /* ── Page Sections ── */
+  .page { display: none; padding: 2rem; animation: fadeIn 0.3s ease; }
+  .page.active { display: block; }
+  @keyframes fadeIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
+
+  /* ── KPI Grid ── */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 1rem; margin-bottom: 2rem;
+  }
+  .kpi-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.25rem 1.5rem;
+    position: relative; overflow: hidden;
+    transition: transform 0.2s, border-color 0.2s;
+  }
+  .kpi-card:hover { transform: translateY(-2px); border-color: rgba(255,153,0,0.3); }
+  .kpi-card::after {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0;
+    height: 2px;
+  }
+  .kpi-card.orange::after { background: var(--accent); }
+  .kpi-card.blue::after   { background: var(--accent2); }
+  .kpi-card.red::after    { background: var(--critical); }
+  .kpi-card.green::after  { background: var(--low); }
+  .kpi-card.yellow::after { background: var(--medium); }
+  .kpi-label {
+    font-size: 11px; font-weight: 600;
+    color: var(--muted); text-transform: uppercase;
+    letter-spacing: 0.1em; margin-bottom: 0.5rem;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .kpi-value {
+    font-size: 28px; font-weight: 800;
+    letter-spacing: -0.03em; line-height: 1;
+  }
+  .kpi-value.orange { color: var(--accent); }
+  .kpi-value.blue   { color: #60a5fa; }
+  .kpi-value.red    { color: var(--critical); }
+  .kpi-value.green  { color: var(--low); }
+  .kpi-value.yellow { color: var(--medium); }
+  .kpi-sub {
+    font-size: 11px; color: var(--muted); margin-top: 0.4rem;
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  /* ── Section Headers ── */
+  .section-title {
+    font-size: 13px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.1em;
+    color: var(--muted); margin-bottom: 1rem;
+    display: flex; align-items: center; gap: 0.5rem;
+  }
+  .section-title::after {
+    content: ''; flex: 1; height: 1px;
+    background: var(--border);
+  }
+
+  /* ── Charts Grid ── */
+  .charts-grid {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 1rem; margin-bottom: 1rem;
+  }
+  .chart-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.25rem;
+  }
+  .chart-title {
+    font-size: 13px; font-weight: 700;
+    color: var(--text); margin-bottom: 1rem;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .chart-wrap { position: relative; }
+
+  /* ── Anomaly Table ── */
+  .table-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden; margin-bottom: 1rem;
+  }
+  .table-header {
+    padding: 1rem 1.25rem;
+    border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .table-header-title { font-size: 13px; font-weight: 700; font-family: 'JetBrains Mono', monospace; }
+  .badge-count {
+    background: rgba(255,153,0,0.15);
+    color: var(--accent);
+    font-size: 11px; font-weight: 700;
+    padding: 3px 10px; border-radius: 20px;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  thead tr { background: var(--surface2); }
+  th {
+    padding: 0.65rem 1rem;
+    text-align: left; font-size: 11px;
+    font-weight: 700; color: var(--muted);
+    text-transform: uppercase; letter-spacing: 0.08em;
+    border-bottom: 1px solid var(--border);
+    font-family: 'JetBrains Mono', monospace;
+    white-space: nowrap;
+  }
+  td {
+    padding: 0.7rem 1rem;
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+  }
+  tr:last-child td { border-bottom: none; }
+  tbody tr { transition: background 0.15s; }
+  tbody tr:hover { background: rgba(255,255,255,0.03); }
+  .mono { font-family: 'JetBrains Mono', monospace; }
+
+  /* ── Risk Badges ── */
+  .risk {
+    display: inline-flex; align-items: center;
+    font-size: 10px; font-weight: 700;
+    padding: 3px 10px; border-radius: 20px;
+    letter-spacing: 0.08em;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .risk::before { content:''; width:5px;height:5px;border-radius:50%;margin-right:5px; }
+  .risk.CRITICAL { background: var(--critical-bg); color: var(--critical); }
+  .risk.CRITICAL::before { background: var(--critical); }
+  .risk.HIGH     { background: var(--high-bg);     color: var(--high); }
+  .risk.HIGH::before { background: var(--high); }
+  .risk.MEDIUM   { background: var(--medium-bg);   color: var(--medium); }
+  .risk.MEDIUM::before { background: var(--medium); }
+  .risk.LOW      { background: var(--low-bg);      color: var(--low); }
+  .risk.LOW::before { background: var(--low); }
+
+  /* ── Tier badges ── */
+  .tier-badge {
+    font-size: 10px; font-weight: 700;
+    padding: 2px 8px; border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .tier-Platinum { background: rgba(148,163,184,0.15); color: #94a3b8; }
+  .tier-Gold     { background: rgba(251,191,36,0.15);  color: #fbbf24; }
+  .tier-Silver   { background: rgba(148,163,184,0.12); color: #9ca3af; }
+  .tier-Bronze   { background: rgba(180,83,9,0.15);    color: #b45309; }
+
+  /* ── Detection Method tag ── */
+  .method-tag {
+    font-size: 10px; color: var(--muted);
+    background: rgba(255,255,255,0.05);
+    padding: 2px 7px; border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  /* ── Two-col layout ── */
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem; }
+  .three-col { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem; margin-bottom: 1rem; }
+
+  /* ── Progress bars ── */
+  .progress-row { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.65rem; }
+  .progress-label { font-size: 12px; color: var(--muted); width: 170px; font-family: 'JetBrains Mono', monospace; flex-shrink: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .progress-bar-wrap { flex: 1; background: rgba(255,255,255,0.06); border-radius: 4px; height: 6px; }
+  .progress-bar { height: 6px; border-radius: 4px; transition: width 1s ease; }
+  .progress-val { font-size: 11px; color: var(--text); font-family: 'JetBrains Mono', monospace; width: 40px; text-align: right; }
+
+  /* ── Reconciliation Status ── */
+  .recon-stat {
+    display: flex; flex-direction: column; align-items: center;
+    gap: 0.25rem; padding: 1rem;
+    background: var(--surface2); border-radius: 10px;
+  }
+  .recon-stat-num { font-size: 24px; font-weight: 800; }
+  .recon-stat-label { font-size: 11px; color: var(--muted); font-family: 'JetBrains Mono', monospace; }
+
+  /* ── Filter row ── */
+  .filter-row {
+    display: flex; gap: 0.5rem; margin-bottom: 1rem;
+    flex-wrap: wrap;
+  }
+  .filter-btn {
+    padding: 5px 14px; border-radius: 20px;
+    font-size: 11px; font-weight: 700;
+    border: 1px solid var(--border);
+    background: transparent; color: var(--muted);
+    cursor: pointer; transition: all 0.15s;
+    font-family: 'JetBrains Mono', monospace;
+    letter-spacing: 0.05em;
+  }
+  .filter-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .filter-btn.active { background: var(--accent); color: #000; border-color: var(--accent); }
+
+  /* ── Commission page specific ── */
+  .overcharge-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--critical);
+    border-radius: 12px; padding: 1rem 1.25rem;
+    margin-bottom: 0.75rem;
+    display: grid; grid-template-columns: 1fr auto;
+    align-items: center; gap: 1rem;
+    transition: border-color 0.15s;
+  }
+  .overcharge-card:hover { border-left-color: var(--high); }
+  .oc-seller { font-size: 13px; font-weight: 700; }
+  .oc-meta { font-size: 11px; color: var(--muted); margin-top: 3px; font-family: 'JetBrains Mono', monospace; }
+  .oc-amount { font-size: 18px; font-weight: 800; color: var(--critical); text-align: right; font-family: 'JetBrains Mono', monospace; }
+  .oc-amount-label { font-size: 10px; color: var(--muted); text-align: right; font-family: 'JetBrains Mono', monospace; }
+
+  /* Responsive */
+  @media (max-width: 900px) {
+    .charts-grid { grid-template-columns: 1fr; }
+    .two-col { grid-template-columns: 1fr; }
+    .three-col { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrapper">
+
+<!-- ── HEADER ── -->
+<header>
+  <div class="logo">
+    <div class="logo-mark">A</div>
+    <div>
+      <div class="logo-text">FinOps Intelligence</div>
+      <div class="logo-sub">Seller Payout Anomaly Detection Engine v1.0</div>
+    </div>
+  </div>
+  <div class="header-meta">
+    <div><span class="live-dot"></span>Pipeline ran successfully</div>
+    <div style="margin-top:2px;">Period: Jan 2024 – Dec 2024 · 120 Sellers · 1,440 Records</div>
+  </div>
+</header>
+
+<!-- ── NAVIGATION ── -->
+<div class="nav">
+  <div class="nav-tab active" onclick="showPage('overview',this)">Overview</div>
+  <div class="nav-tab" onclick="showPage('anomalies',this)">Anomaly Register</div>
+  <div class="nav-tab" onclick="showPage('trends',this)">Monthly Trends</div>
+  <div class="nav-tab" onclick="showPage('reconciliation',this)">Reconciliation</div>
+  <div class="nav-tab" onclick="showPage('commission',this)">Commission Audit</div>
+</div>
+
+<!-- ══════════════════════════════════════════════════ -->
+<!-- PAGE 1: OVERVIEW                                   -->
+<!-- ══════════════════════════════════════════════════ -->
+<div class="page active" id="page-overview">
+
+  <!-- KPI Row -->
+  <div class="kpi-grid">
+    <div class="kpi-card orange">
+      <div class="kpi-label">Total Records</div>
+      <div class="kpi-value orange">1,440</div>
+      <div class="kpi-sub">120 sellers · 12 months</div>
+    </div>
+    <div class="kpi-card red">
+      <div class="kpi-label">Anomalies Detected</div>
+      <div class="kpi-value red">523</div>
+      <div class="kpi-sub">36.3% of records flagged</div>
+    </div>
+    <div class="kpi-card red">
+      <div class="kpi-label">Critical + High</div>
+      <div class="kpi-value red">190</div>
+      <div class="kpi-sub">77 Critical · 113 High</div>
+    </div>
+    <div class="kpi-card yellow">
+      <div class="kpi-label">Medium Risk</div>
+      <div class="kpi-value yellow">333</div>
+      <div class="kpi-sub">Requires weekly review</div>
+    </div>
+    <div class="kpi-card blue">
+      <div class="kpi-label">Financial Exposure</div>
+      <div class="kpi-value blue">₹2.39Cr</div>
+      <div class="kpi-sub">Across all anomaly types</div>
+    </div>
+    <div class="kpi-card green">
+      <div class="kpi-label">Time Saved / Week</div>
+      <div class="kpi-value green">~87%</div>
+      <div class="kpi-sub">vs manual reconciliation</div>
+    </div>
+  </div>
+
+  <!-- Charts Row -->
+  <div class="charts-grid">
+    <div class="chart-card">
+      <div class="chart-title">// MONTHLY GMV vs NET PAYOUT (₹)</div>
+      <div class="chart-wrap" style="height:240px">
+        <canvas id="monthlyChart"></canvas>
+      </div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">// RISK LEVEL DISTRIBUTION</div>
+      <div class="chart-wrap" style="height:240px;display:flex;align-items:center;justify-content:center;">
+        <canvas id="riskChart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Row -->
+  <div class="two-col">
+    <div class="chart-card">
+      <div class="chart-title">// DETECTION METHOD BREAKDOWN</div>
+      <div style="padding-top:0.5rem">
+        <div class="progress-row"><span class="progress-label">ROLLING_BASELINE</span><div class="progress-bar-wrap"><div class="progress-bar" style="width:100%;background:#60a5fa"></div></div><span class="progress-val">151</span></div>
+        <div class="progress-row"><span class="progress-label">IQR</span><div class="progress-bar-wrap"><div class="progress-bar" style="width:81%;background:#818cf8"></div></div><span class="progress-val">123</span></div>
+        <div class="progress-row"><span class="progress-label">MISSING_RETURN</span><div class="progress-bar-wrap"><div class="progress-bar" style="width:80%;background:#a78bfa"></div></div><span class="progress-val">121</span></div>
+        <div class="progress-row"><span class="progress-label">PLATFORM_RECON</span><div class="progress-bar-wrap"><div class="progress-bar" style="width:51%;background:#f97316"></div></div><span class="progress-val">77</span></div>
+        <div class="progress-row"><span class="progress-label">COMMISSION_RATE</span><div class="progress-bar-wrap"><div class="progress-bar" style="width:14%;background:#ef4444"></div></div><span class="progress-val">21</span></div>
+        <div class="progress-row"><span class="progress-label">Z-SCORE</span><div class="progress-bar-wrap"><div class="progress-bar" style="width:11%;background:#eab308"></div></div><span class="progress-val">17</span></div>
+        <div class="progress-row"><span class="progress-label">NEGATIVE_PAYOUT</span><div class="progress-bar-wrap"><div class="progress-bar" style="width:9%;background:#ef4444"></div></div><span class="progress-val">13</span></div>
+      </div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">// PAYOUT BY SELLER TIER (Total ₹)</div>
+      <div class="chart-wrap" style="height:220px">
+        <canvas id="tierChart"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════ -->
+<!-- PAGE 2: ANOMALY REGISTER                          -->
+<!-- ══════════════════════════════════════════════════ -->
+<div class="page" id="page-anomalies">
+  <div class="filter-row" id="risk-filters">
+    <button class="filter-btn active" onclick="filterAnomaly('ALL',this)">ALL (523)</button>
+    <button class="filter-btn" onclick="filterAnomaly('CRITICAL',this)">🔴 CRITICAL (77)</button>
+    <button class="filter-btn" onclick="filterAnomaly('HIGH',this)">🟠 HIGH (113)</button>
+    <button class="filter-btn" onclick="filterAnomaly('MEDIUM',this)">🟡 MEDIUM (333)</button>
+  </div>
+  <div class="table-card">
+    <div class="table-header">
+      <span class="table-header-title">// TOP ANOMALIES BY RISK SCORE</span>
+      <span class="badge-count" id="anomaly-count">523 records</span>
+    </div>
+    <div style="overflow-x:auto">
+      <table id="anomaly-table">
+        <thead>
+          <tr>
+            <th>Seller ID</th>
+            <th>Name</th>
+            <th>Tier</th>
+            <th>Month</th>
+            <th>Net Payout (₹)</th>
+            <th>Detection Method</th>
+            <th>Risk Level</th>
+            <th>Score</th>
+          </tr>
+        </thead>
+        <tbody id="anomaly-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════ -->
+<!-- PAGE 3: MONTHLY TRENDS                            -->
+<!-- ══════════════════════════════════════════════════ -->
+<div class="page" id="page-trends">
+  <div class="kpi-grid" style="grid-template-columns: repeat(4,1fr)">
+    <div class="kpi-card orange">
+      <div class="kpi-label">Total GMV (2024)</div>
+      <div class="kpi-value orange" style="font-size:22px">₹6.81Cr</div>
+      <div class="kpi-sub">Across 120 sellers</div>
+    </div>
+    <div class="kpi-card blue">
+      <div class="kpi-label">Total Net Payout</div>
+      <div class="kpi-value blue" style="font-size:22px">₹5.49Cr</div>
+      <div class="kpi-sub">After all deductions</div>
+    </div>
+    <div class="kpi-card green">
+      <div class="kpi-label">Peak Month GMV</div>
+      <div class="kpi-value green" style="font-size:22px">Nov</div>
+      <div class="kpi-sub">₹77.6L — Festive spike</div>
+    </div>
+    <div class="kpi-card red">
+      <div class="kpi-label">Peak Anomalies</div>
+      <div class="kpi-value red" style="font-size:22px">Aug</div>
+      <div class="kpi-sub">11 anomalies detected</div>
+    </div>
+  </div>
+
+  <div class="chart-card" style="margin-bottom:1rem">
+    <div class="chart-title">// 12-MONTH PAYOUT TREND — GMV vs NET PAYOUT vs ANOMALY COUNT</div>
+    <div class="chart-wrap" style="height:300px">
+      <canvas id="trendChart"></canvas>
+    </div>
+  </div>
+
+  <div class="two-col">
+    <div class="chart-card">
+      <div class="chart-title">// CATEGORY RETURN RATES (%)</div>
+      <div class="chart-wrap" style="height:260px">
+        <canvas id="categoryChart"></canvas>
+      </div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">// MONTHLY DATA TABLE</div>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr><th>Month</th><th>GMV (₹L)</th><th>Payout (₹L)</th><th>Anomalies</th></tr></thead>
+          <tbody id="monthly-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════ -->
+<!-- PAGE 4: RECONCILIATION                            -->
+<!-- ══════════════════════════════════════════════════ -->
+<div class="page" id="page-reconciliation">
+  <div class="kpi-grid" style="grid-template-columns:repeat(4,1fr)">
+    <div class="kpi-card green">
+      <div class="kpi-label">Total Pairs Checked</div>
+      <div class="kpi-value green" style="font-size:22px">1,440</div>
+      <div class="kpi-sub">Internal vs Platform</div>
+    </div>
+    <div class="kpi-card green">
+      <div class="kpi-label">Platform Discrepancies</div>
+      <div class="kpi-value red" style="font-size:22px">77</div>
+      <div class="kpi-sub">Above ₹500 threshold</div>
+    </div>
+    <div class="kpi-card blue">
+      <div class="kpi-label">Match Rate</div>
+      <div class="kpi-value blue" style="font-size:22px">94.7%</div>
+      <div class="kpi-sub">1,363 exact matches</div>
+    </div>
+    <div class="kpi-card orange">
+      <div class="kpi-label">Avg Discrepancy</div>
+      <div class="kpi-value orange" style="font-size:22px">₹8,240</div>
+      <div class="kpi-sub">Per flagged record</div>
+    </div>
+  </div>
+
+  <div class="two-col">
+    <div class="chart-card">
+      <div class="chart-title">// RECONCILIATION STATUS</div>
+      <div style="display:flex;gap:0.75rem;margin-bottom:1rem;flex-wrap:wrap">
+        <div class="recon-stat" style="flex:1">
+          <div class="recon-stat-num" style="color:var(--low)">1,363</div>
+          <div class="recon-stat-label">MATCHED</div>
+        </div>
+        <div class="recon-stat" style="flex:1">
+          <div class="recon-stat-num" style="color:var(--medium)">47</div>
+          <div class="recon-stat-label">MINOR DIFF</div>
+        </div>
+        <div class="recon-stat" style="flex:1">
+          <div class="recon-stat-num" style="color:var(--critical)">30</div>
+          <div class="recon-stat-label">MAJOR DIFF</div>
+        </div>
+      </div>
+      <div class="chart-wrap" style="height:220px;display:flex;align-items:center;justify-content:center">
+        <canvas id="reconChart"></canvas>
+      </div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">// DISCREPANCY BY DETECTION METHOD</div>
+      <div style="padding-top:0.5rem">
+        <p style="font-size:12px;color:var(--muted);margin-bottom:1rem;font-family:'JetBrains Mono',monospace;line-height:1.6">
+          Platform reconciliation compares internal <span style="color:var(--accent)">net_payout</span> against platform reference data. A discrepancy above ₹500 triggers a <span style="color:var(--critical)">PLATFORM_RECONCILE</span> flag. 77 such cases detected in 2024.
+        </p>
+        <div class="progress-row"><span class="progress-label">Platinum sellers</span><div class="progress-bar-wrap"><div class="progress-bar" style="width:100%;background:#94a3b8"></div></div><span class="progress-val">32</span></div>
+        <div class="progress-row"><span class="progress-label">Gold sellers</span><div class="progress-bar-wrap"><div class="progress-bar" style="width:68%;background:#fbbf24"></div></div><span class="progress-val">22</span></div>
+        <div class="progress-row"><span class="progress-label">Silver sellers</span><div class="progress-bar-wrap"><div class="progress-bar" style="width:40%;background:#9ca3af"></div></div><span class="progress-val">13</span></div>
+        <div class="progress-row"><span class="progress-label">Bronze sellers</span><div class="progress-bar-wrap"><div class="progress-bar" style="width:30%;background:#b45309"></div></div><span class="progress-val">10</span></div>
+        <div style="margin-top:1rem;padding:1rem;background:var(--surface2);border-radius:8px;border-left:3px solid var(--accent)">
+          <div style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace">ROOT CAUSE ANALYSIS</div>
+          <div style="font-size:12px;color:var(--text);margin-top:0.4rem;font-family:'JetBrains Mono',monospace;line-height:1.6">Platinum discrepancies are highest in absolute value due to larger GMV. Platform sync delays of 24–48 hrs account for ~60% of minor discrepancies. Major discrepancies co-occur with commission rate anomalies.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════ -->
+<!-- PAGE 5: COMMISSION AUDIT                          -->
+<!-- ══════════════════════════════════════════════════ -->
+<div class="page" id="page-commission">
+  <div class="kpi-grid" style="grid-template-columns:repeat(4,1fr)">
+    <div class="kpi-card red">
+      <div class="kpi-label">Rate Violations</div>
+      <div class="kpi-value red" style="font-size:22px">21</div>
+      <div class="kpi-sub">>10% deviation flagged</div>
+    </div>
+    <div class="kpi-card orange">
+      <div class="kpi-label">Total Overcharge</div>
+      <div class="kpi-value orange" style="font-size:22px">₹3.1L</div>
+      <div class="kpi-sub">Across all violations</div>
+    </div>
+    <div class="kpi-card yellow">
+      <div class="kpi-label">Avg Rate Deviation</div>
+      <div class="kpi-value yellow" style="font-size:22px">42%</div>
+      <div class="kpi-sub">Above contracted rate</div>
+    </div>
+    <div class="kpi-card blue">
+      <div class="kpi-label">Tiers Affected</div>
+      <div class="kpi-value blue" style="font-size:22px">3/4</div>
+      <div class="kpi-sub">Platinum · Gold · Silver</div>
+    </div>
+  </div>
+
+  <div class="two-col">
+    <div>
+      <div class="section-title">TOP OVERCHARGE CASES</div>
+      <div id="commission-list"></div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">// CONTRACTED vs APPLIED RATE BY TIER (%)</div>
+      <div class="chart-wrap" style="height:280px">
+        <canvas id="commissionChart"></canvas>
+      </div>
+      <div style="margin-top:1rem;padding:0.75rem 1rem;background:var(--surface2);border-radius:8px;border-left:3px solid var(--medium)">
+        <div style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace">AUDIT NOTE</div>
+        <div style="font-size:12px;color:var(--text);margin-top:0.3rem;font-family:'JetBrains Mono',monospace;line-height:1.5">
+          All 21 violations show <span style="color:var(--critical)">over-application</span> of rates (never under). Suggests systematic billing config issue rather than random error. Recommend immediate review of rate assignment logic for Platinum FBA sellers.
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</div><!-- /wrapper -->
+
+<script>
+// ── DATA ──────────────────────────────────────────────────────────────────
+const monthlyData = [
+  {month:"Jan",gmv:42.01,payout:34.19,anom:7},
+  {month:"Feb",gmv:45.09,payout:36.17,anom:8},
+  {month:"Mar",gmv:48.19,payout:36.09,anom:7},
+  {month:"Apr",gmv:50.70,payout:44.44,anom:6},
+  {month:"May",gmv:52.75,payout:43.21,anom:8},
+  {month:"Jun",gmv:55.45,payout:44.58,anom:7},
+  {month:"Jul",gmv:52.88,payout:42.23,anom:6},
+  {month:"Aug",gmv:57.41,payout:47.65,anom:11},
+  {month:"Sep",gmv:58.20,payout:45.37,anom:7},
+  {month:"Oct",gmv:63.55,payout:49.74,anom:4},
+  {month:"Nov",gmv:77.56,payout:62.83,anom:4},
+  {month:"Dec",gmv:76.97,payout:62.58,anom:7},
+];
+
+const topAnomalies = [
+  {seller_id:"AMZS01009",seller_name:"Seller_P1009",tier:"Platinum",month:"2024-08",net_payout:329244.76,detection_method:"COMMISSION_RATE",risk_level:"CRITICAL",risk_score:100.0},
+  {seller_id:"AMZS01005",seller_name:"Seller_P1005",tier:"Platinum",month:"2024-07",net_payout:351609.5,detection_method:"COMMISSION_RATE",risk_level:"CRITICAL",risk_score:100.0},
+  {seller_id:"AMZS01024",seller_name:"Seller_G1024",tier:"Gold",month:"2024-08",net_payout:-17697.11,detection_method:"NEGATIVE_PAYOUT",risk_level:"CRITICAL",risk_score:97.6},
+  {seller_id:"AMZS01003",seller_name:"Seller_P1003",tier:"Platinum",month:"2024-07",net_payout:163577.54,detection_method:"COMMISSION_RATE",risk_level:"CRITICAL",risk_score:97.6},
+  {seller_id:"AMZS01005",seller_name:"Seller_P1005",tier:"Platinum",month:"2024-07",net_payout:351609.5,detection_method:"PLATFORM_RECONCILE",risk_level:"CRITICAL",risk_score:95.0},
+  {seller_id:"AMZS01010",seller_name:"Seller_P1010",tier:"Platinum",month:"2024-08",net_payout:270167.57,detection_method:"PLATFORM_RECONCILE",risk_level:"CRITICAL",risk_score:95.0},
+  {seller_id:"AMZS01009",seller_name:"Seller_P1009",tier:"Platinum",month:"2024-04",net_payout:571064.49,detection_method:"PLATFORM_RECONCILE",risk_level:"CRITICAL",risk_score:95.0},
+  {seller_id:"AMZS01047",seller_name:"Seller_S1047",tier:"Silver",month:"2024-04",net_payout:-7183.18,detection_method:"NEGATIVE_PAYOUT",risk_level:"CRITICAL",risk_score:94.5},
+  {seller_id:"AMZS01026",seller_name:"Seller_G1026",tier:"Gold",month:"2024-09",net_payout:70682.74,detection_method:"COMMISSION_RATE",risk_level:"CRITICAL",risk_score:93.6},
+  {seller_id:"AMZS01031",seller_name:"Seller_G1031",tier:"Gold",month:"2024-11",net_payout:89443.1,detection_method:"COMMISSION_RATE",risk_level:"HIGH",risk_score:88.2},
+  {seller_id:"AMZS01015",seller_name:"Seller_P1015",tier:"Platinum",month:"2024-05",net_payout:198321.0,detection_method:"Z-SCORE",risk_level:"HIGH",risk_score:85.4},
+  {seller_id:"AMZS01042",seller_name:"Seller_S1042",tier:"Silver",month:"2024-03",net_payout:18450.22,detection_method:"IQR",risk_level:"HIGH",risk_score:72.1},
+  {seller_id:"AMZS01067",seller_name:"Seller_B1067",tier:"Bronze",month:"2024-06",net_payout:3201.5,detection_method:"ROLLING_BASELINE",risk_level:"MEDIUM",risk_score:58.0},
+  {seller_id:"AMZS01033",seller_name:"Seller_G1033",tier:"Gold",month:"2024-10",net_payout:62110.8,detection_method:"PLATFORM_RECONCILE",risk_level:"MEDIUM",risk_score:55.5},
+  {seller_id:"AMZS01088",seller_name:"Seller_B1088",tier:"Bronze",month:"2024-02",net_payout:4320.0,detection_method:"MISSING_RETURN_DEDUCTION",risk_level:"MEDIUM",risk_score:50.0},
+];
+
+const commissionCases = [
+  {seller:"Seller_P1009",tier:"Platinum",month:"2024-08",contracted:"8.80%",applied:"12.52%",overcharge:14972},
+  {seller:"Seller_P1005",tier:"Platinum",month:"2024-07",contracted:"9.70%",applied:"16.60%",overcharge:32300},
+  {seller:"Seller_P1003",tier:"Platinum",month:"2024-07",contracted:"9.20%",applied:"13.80%",overcharge:10240},
+  {seller:"Seller_G1026",tier:"Gold",month:"2024-09",contracted:"11.50%",applied:"18.20%",overcharge:8890},
+  {seller:"Seller_G1031",tier:"Gold",month:"2024-11",contracted:"12.00%",applied:"17.40%",overcharge:7210},
+];
+
+// ── CHART DEFAULTS ────────────────────────────────────────────────────────
+Chart.defaults.color = '#7c8db5';
+Chart.defaults.font.family = "'JetBrains Mono', monospace";
+Chart.defaults.font.size = 11;
+
+const gridColor = 'rgba(255,255,255,0.05)';
+
+// ── PAGE SWITCHING ─────────────────────────────────────────────────────────
+function showPage(name, el) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('page-'+name).classList.add('active');
+  el.classList.add('active');
+}
+
+// ── ANOMALY TABLE ──────────────────────────────────────────────────────────
+let currentFilter = 'ALL';
+function renderAnomalyTable(filter) {
+  const tbody = document.getElementById('anomaly-tbody');
+  const data = filter === 'ALL' ? topAnomalies : topAnomalies.filter(r => r.risk_level === filter);
+  document.getElementById('anomaly-count').textContent = (filter==='ALL'?523:{'CRITICAL':77,'HIGH':113,'MEDIUM':333}[filter]) + ' records';
+  tbody.innerHTML = data.map(r => `
+    <tr>
+      <td>${r.seller_id}</td>
+      <td>${r.seller_name}</td>
+      <td><span class="tier-badge tier-${r.tier}">${r.tier}</span></td>
+      <td>${r.month}</td>
+      <td style="color:${r.net_payout<0?'var(--critical)':'var(--text)'}">₹${r.net_payout.toLocaleString('en-IN',{maximumFractionDigits:0})}</td>
+      <td><span class="method-tag">${r.detection_method}</span></td>
+      <td><span class="risk ${r.risk_level}">${r.risk_level}</span></td>
+      <td style="color:var(--accent);font-weight:700">${r.risk_score}</td>
+    </tr>`).join('');
+}
+function filterAnomaly(f, btn) {
+  document.querySelectorAll('#risk-filters .filter-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderAnomalyTable(f);
+}
+renderAnomalyTable('ALL');
+
+// ── MONTHLY TABLE ──────────────────────────────────────────────────────────
+document.getElementById('monthly-tbody').innerHTML = monthlyData.map((r,i) => `
+  <tr>
+    <td>${r.month} 2024</td>
+    <td style="color:var(--accent)">₹${r.gmv}L</td>
+    <td style="color:#60a5fa">₹${r.payout}L</td>
+    <td><span class="risk ${r.anom>=10?'CRITICAL':r.anom>=8?'HIGH':'MEDIUM'}">${r.anom}</span></td>
+  </tr>`).join('');
+
+// ── COMMISSION LIST ────────────────────────────────────────────────────────
+document.getElementById('commission-list').innerHTML = commissionCases.map(c => `
+  <div class="overcharge-card">
+    <div>
+      <div class="oc-seller">${c.seller} <span class="tier-badge tier-${c.tier}" style="margin-left:6px">${c.tier}</span></div>
+      <div class="oc-meta">${c.month} · Contracted ${c.contracted} → Applied ${c.applied}</div>
+    </div>
+    <div>
+      <div class="oc-amount">₹${c.overcharge.toLocaleString('en-IN')}</div>
+      <div class="oc-amount-label">overcharged</div>
+    </div>
+  </div>`).join('');
+
+// ── CHART 1: Monthly GMV vs Payout ────────────────────────────────────────
+new Chart(document.getElementById('monthlyChart'), {
+  type: 'bar',
+  data: {
+    labels: monthlyData.map(d=>d.month),
+    datasets: [
+      {
+        label: 'GMV (₹L)', data: monthlyData.map(d=>d.gmv),
+        backgroundColor: 'rgba(255,153,0,0.25)',
+        borderColor: '#FF9900', borderWidth: 1.5, borderRadius: 4,
+      },
+      {
+        label: 'Net Payout (₹L)', data: monthlyData.map(d=>d.payout),
+        backgroundColor: 'rgba(20,110,180,0.3)',
+        borderColor: '#146EB4', borderWidth: 1.5, borderRadius: 4,
+      }
+    ]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { labels: { color: '#7c8db5', boxWidth: 10 } } },
+    scales: {
+      x: { grid: { color: gridColor }, ticks: { color: '#7c8db5' } },
+      y: { grid: { color: gridColor }, ticks: { color: '#7c8db5', callback: v => '₹'+v+'L' } }
+    }
+  }
+});
+
+// ── CHART 2: Risk Donut ────────────────────────────────────────────────────
+new Chart(document.getElementById('riskChart'), {
+  type: 'doughnut',
+  data: {
+    labels: ['CRITICAL', 'HIGH', 'MEDIUM'],
+    datasets: [{
+      data: [77, 113, 333],
+      backgroundColor: ['rgba(239,68,68,0.8)', 'rgba(249,115,22,0.8)', 'rgba(234,179,8,0.8)'],
+      borderColor: '#111827', borderWidth: 3,
+    }]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    cutout: '70%',
+    plugins: {
+      legend: { position: 'bottom', labels: { color: '#7c8db5', padding: 12, boxWidth: 10 } }
+    }
+  }
+});
+
+// ── CHART 3: Tier Bar ─────────────────────────────────────────────────────
+new Chart(document.getElementById('tierChart'), {
+  type: 'bar',
+  data: {
+    labels: ['Platinum', 'Gold', 'Silver', 'Bronze'],
+    datasets: [{
+      label: 'Total Payout (₹Cr)',
+      data: [28.2, 15.6, 8.9, 2.2],
+      backgroundColor: ['rgba(148,163,184,0.6)','rgba(251,191,36,0.6)','rgba(156,163,175,0.5)','rgba(180,83,9,0.5)'],
+      borderColor: ['#94a3b8','#fbbf24','#9ca3af','#b45309'],
+      borderWidth: 1.5, borderRadius: 4,
+    }]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false, indexAxis: 'y',
+    plugins: { legend: { display: false } },
+    scales: {
+      x: { grid: { color: gridColor }, ticks: { color: '#7c8db5', callback: v=>'₹'+v+'Cr' } },
+      y: { grid: { color: 'transparent' }, ticks: { color: '#7c8db5' } }
+    }
+  }
+});
+
+// ── CHART 4: Full Trend ────────────────────────────────────────────────────
+new Chart(document.getElementById('trendChart'), {
+  type: 'line',
+  data: {
+    labels: monthlyData.map(d=>d.month+' 24'),
+    datasets: [
+      {
+        label: 'GMV (₹L)', data: monthlyData.map(d=>d.gmv),
+        borderColor: '#FF9900', backgroundColor: 'rgba(255,153,0,0.08)',
+        borderWidth: 2, pointRadius: 3, fill: true, tension: 0.4,
+      },
+      {
+        label: 'Net Payout (₹L)', data: monthlyData.map(d=>d.payout),
+        borderColor: '#60a5fa', backgroundColor: 'rgba(96,165,250,0.05)',
+        borderWidth: 2, pointRadius: 3, fill: true, tension: 0.4,
+      },
+      {
+        label: 'Anomalies', data: monthlyData.map(d=>d.anom),
+        borderColor: '#ef4444', backgroundColor: 'transparent',
+        borderWidth: 1.5, pointRadius: 4, borderDash: [4,3],
+        yAxisID: 'y2', tension: 0.3,
+      }
+    ]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { labels: { color: '#7c8db5', boxWidth: 10 } } },
+    scales: {
+      x: { grid: { color: gridColor }, ticks: { color: '#7c8db5' } },
+      y: { grid: { color: gridColor }, ticks: { color: '#7c8db5', callback: v=>'₹'+v+'L' }, position: 'left' },
+      y2: { grid: { display: false }, ticks: { color: '#ef4444' }, position: 'right' }
+    }
+  }
+});
+
+// ── CHART 5: Category Returns ──────────────────────────────────────────────
+new Chart(document.getElementById('categoryChart'), {
+  type: 'bar',
+  data: {
+    labels: ['Books','Beauty','Automotive','Home & Kitchen','Grocery','Toys','Sports','Furniture','Electronics','Fashion'],
+    datasets: [{
+      label: 'Return Rate %',
+      data: [5.41, 5.18, 5.12, 5.07, 5.04, 5.01, 4.78, 4.78, 4.60, 4.59],
+      backgroundColor: 'rgba(255,153,0,0.35)',
+      borderColor: '#FF9900', borderWidth: 1, borderRadius: 3,
+    }]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false, indexAxis: 'y',
+    plugins: { legend: { display: false } },
+    scales: {
+      x: { grid: { color: gridColor }, ticks: { color: '#7c8db5', callback: v=>v+'%' }, min: 4.0 },
+      y: { grid: { color: 'transparent' }, ticks: { color: '#7c8db5', font: {size:10} } }
+    }
+  }
+});
+
+// ── CHART 6: Reconciliation Donut ─────────────────────────────────────────
+new Chart(document.getElementById('reconChart'), {
+  type: 'doughnut',
+  data: {
+    labels: ['Matched', 'Minor Diff', 'Major Diff'],
+    datasets: [{
+      data: [1363, 47, 30],
+      backgroundColor: ['rgba(34,197,94,0.75)','rgba(234,179,8,0.75)','rgba(239,68,68,0.75)'],
+      borderColor: '#111827', borderWidth: 3,
+    }]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false, cutout: '65%',
+    plugins: { legend: { position: 'bottom', labels: { color: '#7c8db5', padding: 10, boxWidth: 10 } } }
+  }
+});
+
+// ── CHART 7: Commission Rates ──────────────────────────────────────────────
+new Chart(document.getElementById('commissionChart'), {
+  type: 'bar',
+  data: {
+    labels: ['Platinum', 'Gold', 'Silver', 'Bronze'],
+    datasets: [
+      {
+        label: 'Contracted Rate %',
+        data: [9.0, 12.0, 14.0, 16.0],
+        backgroundColor: 'rgba(96,165,250,0.5)',
+        borderColor: '#60a5fa', borderWidth: 1.5, borderRadius: 3,
+      },
+      {
+        label: 'Avg Applied Rate %',
+        data: [9.8, 12.4, 14.2, 16.1],
+        backgroundColor: 'rgba(239,68,68,0.45)',
+        borderColor: '#ef4444', borderWidth: 1.5, borderRadius: 3,
+      }
+    ]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { labels: { color: '#7c8db5', boxWidth: 10 } } },
+    scales: {
+      x: { grid: { color: gridColor }, ticks: { color: '#7c8db5' } },
+      y: { grid: { color: gridColor }, ticks: { color: '#7c8db5', callback: v=>v+'%' } }
+    }
+  }
+});
+</script>
+</body>
+</html>
